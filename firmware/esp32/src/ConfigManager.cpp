@@ -77,7 +77,7 @@ DeviceConfig loadConfig() {
   c.hardware.invertRight = n.getBool("invright", false);
   const bool profileCommitted = n.getBool("profile_ok", false);
   n.end();
-  c.configured = profileCommitted && c.hardware.valid();
+  c.configured = profileMayInitialize(profileCommitted, c.hardware);
   return c;
 }
 

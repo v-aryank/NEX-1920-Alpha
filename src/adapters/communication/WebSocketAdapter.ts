@@ -4,6 +4,7 @@ export class WebSocketAdapter implements CommunicationAdapter {
   private socket?: WebSocket;
   private sequence = 0;
   private current: ConnectionState = 'disconnected';
+  private armed = false;
   private stateListeners = new Set<(state: ConnectionState) => void>();
   private telemetryListeners = new Set<(data: Telemetry) => void>();
   private armWaiter?: { sequence: number; resolve: () => void; reject: (error: Error) => void; timer: number };
@@ -20,7 +21,7 @@ export class WebSocketAdapter implements CommunicationAdapter {
   onTelemetry(fn: (data: Telemetry) => void) { this.telemetryListeners.add(fn); return () => this.telemetryListeners.delete(fn); }
   connect(endpoint: string) {
     if (!/^wss?:\/\//i.test(endpoint)) return Promise.reject(new Error('Use a valid ws:// or wss:// endpoint.'));
-    this.disconnect(); this.setState('connecting');
+    this.disconnect(); this.armed = false; this.setState('connecting');
     return new Promise<void>((resolve, reject) => {
       try {
         const socket = new WebSocket(endpoint); this.socket = socket;
@@ -29,7 +30,7 @@ export class WebSocketAdapter implements CommunicationAdapter {
         const timeout = window.setTimeout(() => { if (this.socket !== socket || settled) return; settled = true; this.setState('error'); socket.close(); reject(new Error('Robot protocol handshake timed out.')); }, 7000);
         socket.onopen = () => { if (this.socket !== socket) { socket.close(); return; } this.setState('handshaking'); helloSequence = this.send('hello', { client: 'nexdrive-web', capabilities: ['arm', 'heartbeat'] }); };
         socket.onerror = () => { window.clearTimeout(timeout); if (this.socket !== socket) return; this.setState('error'); socket.close(); if (!settled) { settled = true; reject(new Error('Could not connect to the robot.')); } };
-        socket.onclose = () => { window.clearTimeout(timeout); if (this.socket !== socket) return; this.socket = undefined; this.cancelArm('Connection lost.'); if (this.current !== 'disconnected') this.setState('disconnected'); };
+        socket.onclose = () => { window.clearTimeout(timeout); if (this.socket !== socket) return; this.socket = undefined; this.armed = false; this.cancelArm('Connection lost.'); if (this.current !== 'disconnected') this.setState('disconnected'); };
         socket.onmessage = event => {
           if (this.socket !== socket) return;
           try {
@@ -39,10 +40,10 @@ export class WebSocketAdapter implements CommunicationAdapter {
             if (raw.version !== 1) { socket.close(); return; }
             if (raw.type === 'acknowledge') {
               if (raw.action === 'hello' && this.current === 'handshaking' && raw.sequence === helloSequence) { window.clearTimeout(timeout); if (!settled) { settled = true; this.setState('connected'); resolve(); } }
-              if (raw.action === 'arm' && this.armWaiter && raw.sequence === this.armWaiter.sequence) { window.clearTimeout(this.armWaiter.timer); this.armWaiter.resolve(); this.armWaiter = undefined; }
+              if (raw.action === 'arm' && this.armWaiter && raw.sequence === this.armWaiter.sequence) { this.armed = true; window.clearTimeout(this.armWaiter.timer); this.armWaiter.resolve(); this.armWaiter = undefined; }
               return;
             }
-            if (raw.type === 'error') { const message = typeof raw.message === 'string' ? raw.message : 'Device rejected a protocol command.'; if (this.current === 'handshaking' && raw.sequence === helloSequence && !settled) { window.clearTimeout(timeout); settled = true; this.setState('error'); socket.close(); reject(new Error(message)); } if (this.armWaiter && raw.sequence === this.armWaiter.sequence) { window.clearTimeout(this.armWaiter.timer); this.armWaiter.reject(new Error(message)); this.armWaiter = undefined; } return; }
+            if (raw.type === 'error') { const message = typeof raw.message === 'string' ? raw.message : 'Device rejected a protocol command.'; if (this.current === 'handshaking' && raw.sequence === helloSequence && !settled) { window.clearTimeout(timeout); settled = true; this.setState('error'); socket.close(); reject(new Error(message)); } if (this.armWaiter && raw.sequence === this.armWaiter.sequence) { this.armed = false; window.clearTimeout(this.armWaiter.timer); this.armWaiter.reject(new Error(message)); this.armWaiter = undefined; } return; }
             if (raw.type !== 'telemetry') return;
             const clean: Telemetry = { version: 1, type: 'telemetry' };
             if (typeof raw.simulated === 'boolean') clean.simulated = raw.simulated;
@@ -50,6 +51,7 @@ export class WebSocketAdapter implements CommunicationAdapter {
             if (raw.protocol === 1) clean.protocol = 1;
             if (['ok','unconfigured','expired'].includes(String(raw.watchdog))) clean.watchdog = raw.watchdog as Telemetry['watchdog'];
             if (typeof raw.armed === 'boolean') clean.armed = raw.armed;
+            if (raw.armed === false) this.armed = false;
             if (typeof raw.estop === 'boolean') clean.estop = raw.estop;
             for (const key of ['left_output','right_output'] as const) if (typeof raw[key] === 'number' && Number.isFinite(raw[key]) && Math.abs(raw[key]) <= 1) clean[key] = raw[key] as number;
             if (typeof raw.command_age_ms === 'number' && Number.isFinite(raw.command_age_ms) && raw.command_age_ms >= 0) clean.command_age_ms = raw.command_age_ms;
@@ -64,6 +66,7 @@ export class WebSocketAdapter implements CommunicationAdapter {
   arm() {
     if (this.current !== 'connected') return Promise.reject(new Error('Connect to the robot before arming.'));
     if (this.armWaiter) return Promise.reject(new Error('An arm request is already pending.'));
+    this.armed = false;
     return new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(() => { this.armWaiter = undefined; reject(new Error('Arm acknowledgement timed out.')); }, 3000);
       const sequence = this.send('arm');
@@ -73,9 +76,9 @@ export class WebSocketAdapter implements CommunicationAdapter {
   }
   heartbeat() { this.send('heartbeat'); }
   sendDrive(throttle: number, steering: number) {
-    if (![throttle, steering].every(Number.isFinite) || Math.abs(throttle) > 1 || Math.abs(steering) > 1) return;
+    if (!this.armed || this.current !== 'connected' || ![throttle, steering].every(Number.isFinite) || Math.abs(throttle) > 1 || Math.abs(steering) > 1) return;
     this.send('drive', { throttle, steering });
   }
-  stop() { this.cancelArm('Arm cancelled by STOP.'); this.send('stop'); }
-  disconnect() { if (this.socket) { this.stop(); const socket = this.socket; this.socket = undefined; socket.close(); } else this.cancelArm('Connection closed.'); this.setState('disconnected'); }
+  stop() { this.armed = false; this.cancelArm('Arm cancelled by STOP.'); this.send('stop'); }
+  disconnect() { if (this.socket) { this.stop(); const socket = this.socket; this.socket = undefined; socket.close(); } else this.cancelArm('Connection closed.'); this.armed = false; this.setState('disconnected'); }
 }

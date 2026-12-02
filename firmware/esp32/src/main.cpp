@@ -14,7 +14,7 @@ static Safety safety(500);
 void setup(){
   Serial.begin(115200);delay(100);
   config=loadConfig();
-  const bool motorReady=motors.begin(config.hardware);
+  const bool motorReady=profileMayInitialize(config.configured,config.hardware)&&motors.begin(config.hardware);
   if(!motorReady)Serial.println("MOTOR OUTPUTS DISABLED: hardware profile missing or invalid.");
   config.configured=config.configured&&motorReady;
   network.begin(config);

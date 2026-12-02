@@ -367,3 +367,6 @@
   .app-shell .control-page .instrument-center .speed-gauge{--g:clamp(139px,33.6vh,240px)}
   .app-shell .control-page .sticks-row .stick-pad{width:min(43.5vh,324px);height:min(43.5vh,324px);min-width:195px;min-height:195px}
 }
+
+/* Pointer Events own the full contact lifecycle; disable browser panning on control pads. */
+.app-shell .control-page .stick-pad{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}

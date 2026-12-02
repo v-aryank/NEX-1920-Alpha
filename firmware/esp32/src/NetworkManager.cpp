@@ -6,7 +6,7 @@ void NetworkManager::begin(DeviceConfig& c) {
   String ssid=c.ssid.length()?c.ssid:"NEXDRIVE-"+String((uint32_t)ESP.getEfuseMac(),HEX).substring(4);
   String pass=c.password;
   if(pass.length()<8) { char key[17];snprintf(key,sizeof(key),"%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random());pass=key;Serial.println("Generated AP key (store securely): "+pass); }
-  WiFi.softAP(ssid.c_str(),pass.c_str());
+  if(WiFi.softAP(ssid.c_str(),pass.c_str()))Serial.println("AP STARTED");else Serial.println("AP START FAILED");
   Serial.println("AP SSID: "+ssid);Serial.println("AP IP: "+WiFi.softAPIP().toString());
   if(c.staSsid.length()) { WiFi.begin(c.staSsid.c_str(),c.staPassword.c_str()); retryAt_=millis()+15000; }
 }

@@ -27,4 +27,12 @@ int main(){
  hp.driver=static_cast<Driver>(0xff);assert(!hp.valid());hp.driver=Driver::Tb6612;hp.vehicle=static_cast<Vehicle>(0xff);assert(!hp.valid());hp.vehicle=Vehicle::TwoWd;
  hp.right.pwm=34;assert(!hp.valid());hp.right.pwm=22;hp.maxCombinedCurrentMa=0;assert(!hp.valid());
  hp.maxCombinedCurrentMa=2000;hp.pwmResolution=12;hp.pwmFrequency=20000;assert(!hp.valid());
+ HardwareProfile firstVehicle; firstVehicle.driver=Driver::L298; firstVehicle.vehicle=Vehicle::FourWd;
+ firstVehicle.left={16,17,25}; firstVehicle.right={18,19,26}; firstVehicle.standby=-1;
+ firstVehicle.maxCombinedCurrentMa=1; // Synthetic gate value solely to exercise candidate pin validation.
+ assert(firstVehicle.valid());
+ assert(!profileMayInitialize(false,firstVehicle));
+ assert(profileMayInitialize(true,firstVehicle));
+ firstVehicle.maxCombinedCurrentMa=0; assert(!firstVehicle.valid()); // The documented candidate remains unarmable.
+ assert(!profileMayInitialize(true,firstVehicle));
 }

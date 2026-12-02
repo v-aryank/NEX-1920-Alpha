@@ -27,4 +27,7 @@ struct HardwareProfile {
     return true;
   }
 };
+inline bool profileMayInitialize(bool committed, const HardwareProfile& profile) {
+  return committed && profile.valid();
+}
 }

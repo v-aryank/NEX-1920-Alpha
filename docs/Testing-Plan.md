@@ -32,4 +32,6 @@ Start `python3 simulator/server.py`, then configure the app endpoint to `ws://12
 5. Recheck pin-to-driver wiring and TB6612 STBY / L298N EN wiring with power off. Enable only after the software profile passes validation and the electrical configuration has been checked.
 6. Begin at low PWM. Verify forward, reverse, each side, steering mix, neutral on release, STOP, disconnection, watchdog timeout, and re-arm. Stop immediately for unexpected heating, current, motion, or reset behavior.
 
+For the first L298N vehicle, keep `driver=l298n`, `vehicle=4wd`, and `standby=-1`. Map the left pair to OUT1/OUT2 under IN1/IN2+ENA and the right pair to OUT3/OUT4 under IN3/IN4+ENB only after confirming the exact module. The repository deliberately supplies no GPIO mapping or combined current value; do not provision or connect motors until the board pin map, EN jumpers, both motor-pair current totals, supply capacity, and driver thermal limits are verified.
+
 The NEXDRIVE code and automated simulator cannot validate motor wiring, the actual board pin map, physical braking distance, battery sensing, motor speed sensing, or driver thermal/current suitability. In this sandbox the loopback WebSocket integration test is skipped because local socket binds are denied; the simulator's protocol and failsafe unit tests still run without networking.
